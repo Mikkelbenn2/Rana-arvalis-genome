@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R. arvalis genome dashboard</title>
+<!-- Template for setup/dashboard/build_dashboard.py: the data token below is replaced by all results as JSON.
+     Same look as the dashboard of github.com/Mikkelbenn2/Fantastic-drugs-and-where-to-find-them -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap" rel="stylesheet">
+__PLOTLY__
+<style>
+:root{--bg:#f6f5f0;--card:#fff;--line:#e3e1d8;--text:#1f2a2a;--muted:#5f6c6b;--acc:#2e5e5a;--acc-soft:#e4ecea;
+  --pass:#2e7d4f;--warn:#E69F00;--fail:#D55E00;--na:#9a9a9a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 "IBM Plex Sans",system-ui,sans-serif}
+a{color:var(--acc)}
+nav{position:sticky;top:0;z-index:10;background:var(--bg);border-bottom:1px solid var(--line);
+  display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:10px 24px}
+nav a{padding:4px 12px;border-radius:999px;text-decoration:none;color:var(--text);font-size:14px}
+nav a.on{background:var(--acc);color:#fff}
+nav .brand{font-weight:600;margin-right:8px}
+main{max-width:1240px;margin:0 auto;padding:24px}
+.kicker{font-size:12px;font-weight:600;letter-spacing:.08em;color:var(--acc);text-transform:uppercase}
+h1{font-size:28px;margin:4px 0 8px}
+h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;margin:0 0 10px}
+p.lead{max-width:900px}
+.muted{color:var(--muted)}
+.tiles{display:flex;flex-wrap:wrap;gap:28px;margin:18px 0 22px}
+.tile b{display:block;font-size:28px;font-weight:600;line-height:1.1}
+.tile span{font-size:13px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px;margin-bottom:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}
+.card.wide{grid-column:1/-1}
+.fact{background:var(--acc-soft);border-radius:6px;padding:8px 10px;margin-top:8px;font-size:13px}
+.plot{width:100%;height:340px}
+.tbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px;font-size:13px}
+.tbar input[type=search]{padding:5px 8px;border:1px solid var(--line);border-radius:6px;min-width:200px;font:inherit}
+button{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--line);padding:6px 8px;white-space:nowrap;cursor:pointer;user-select:none}
+td{border-bottom:1px solid var(--line);padding:5px 8px;vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;color:#fff;white-space:nowrap}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:3px 14px;font-size:13px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;overflow-wrap:anywhere}
+details{border-top:1px solid var(--line);padding:8px 0}
+summary{cursor:pointer;font-weight:500}
+pre{font-family:"IBM Plex Mono",monospace;font-size:12px;background:var(--acc-soft);padding:10px;border-radius:6px;overflow-x:auto;max-height:420px}
+code{font-family:"IBM Plex Mono",monospace;font-size:12.5px;background:var(--acc-soft);padding:1px 4px;border-radius:4px}
+.empty{border:1px dashed var(--line);border-radius:10px;padding:18px;color:var(--muted)}
+footer{max-width:1240px;margin:0 auto;padding:10px 24px 40px;font-size:12px;color:var(--muted)}
+@media (max-width:640px){main,nav{padding-left:16px;padding-right:16px}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<main id="main"></main>
+<footer id="foot"></footer>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const S = D.summary || {}, SET = D.settings || {}, RD = D.reads || {};
+const COL = {raw: "#7f8c8b", filtered: "#2e5e5a", plus: "#2271B2", minus: "#D55E00", protein: "#2e5e5a", tRNA: "#E69F00", rRNA: "#2271B2", other: "#9a9a9a"};
+const GENOME = +(SET.NUCLEAR_GENOME_SIZE || 4.1e9);
+
+// ---------- small helpers ----------
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const num = v => (v === null || v === undefined || v === "" || v === "NA") ? null : (isNaN(+v) ? null : +v);
+const fmt = (v, d = 0) => { const n = num(v); return n === null ? "–" : n.toLocaleString("en-US", {maximumFractionDigits: d, minimumFractionDigits: d}); };
+const gb = b => num(b) === null ? "–" : fmt(num(b) / 1e9, 2) + " Gb";
+const kb = b => num(b) === null ? "–" : fmt(num(b) / 1e3, 1) + " kb";
+const tiles = list => `<div class="tiles">${list.map(([v, l]) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`).join("")}</div>`;
+const card = (title, body, cls = "") => `<div class="card ${cls}">${title ? `<h2>${title}</h2>` : ""}${body}</div>`;
+const head = (kicker, title, lead) => `<div class="kicker">${kicker}</div><h1>${title}</h1><p class="lead">${lead}</p>`;
+const pill = (s, label) => `<span class="pill" style="background:var(--${s})">${esc(label || s)}</span>`;
+const empty = (what, how) => `<div class="empty"><b>${what}</b><br>${how}</div>`;
+const kvList = o => `<dl class="kv">${Object.entries(o).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+const stepOf = n => (D.steps || []).find(s => s.step === n) || {status: "not run"};
+const contigs = o => Object.keys(o || {});
+
+// ---------- table: search, sort, CSV download ----------
+function table(el, rows, cols, opt = {}) {
+  el = typeof el === "string" ? document.getElementById(el) : el;
+  let q = "", key = null, dir = 1;
+  const id = "t" + Math.random().toString(36).slice(2, 8);
+  el.innerHTML = `<div class="tbar"><input type="search" placeholder="Search table…" id="${id}q">
+    <span class="muted" id="${id}n"></span><span style="flex:1"></span><button id="${id}c">Download CSV</button></div>
+    <div class="tw"><table><thead><tr>${cols.map((c, i) => `<th data-i="${i}" title="${esc(c.tip || "")}">${esc(c.l)}</th>`).join("")}</tr></thead>
+    <tbody id="${id}b"></tbody></table></div>`;
+  const val = (r, c) => c.v ? c.v(r) : r[c.k];
+  function draw() {
+    let rs = rows.filter(r => !q || cols.some(c => String(val(r, c) ?? "").toLowerCase().includes(q)));
+    if (key !== null) {
+      const c = cols[key];
+      rs = rs.slice().sort((a, b) => { const x = val(a, c), y = val(b, c), nx = num(x), ny = num(y);
+        return dir * ((nx !== null && ny !== null) ? nx - ny : String(x ?? "").localeCompare(String(y ?? ""))); });
+    }
+    document.getElementById(id + "b").innerHTML = rs.map(r => `<tr>${cols.map(c => {
+      const v = val(r, c); return `<td class="${c.n ? "n" : ""}">${c.f ? c.f(v, r) : (c.n ? fmt(v, c.d || 0) : esc(v ?? "–"))}</td>`; }).join("")}</tr>`).join("") ||
+      `<tr><td colspan="${cols.length}" class="muted">No rows.</td></tr>`;
+    document.getElementById(id + "n").textContent = `${rs.length} of ${rows.length} rows`;
+  }
+  document.getElementById(id + "q").oninput = e => { q = e.target.value.toLowerCase(); draw(); };
+  el.querySelectorAll("th").forEach(th => th.onclick = () => { const i = +th.dataset.i; dir = key === i ? -dir : 1; key = i; draw(); });
+  document.getElementById(id + "c").onclick = () => {
+    const out = [cols.map(c => c.l)].concat(rows.map(r => cols.map(c => val(r, c) ?? "")));
+    const blob = new Blob([out.map(l => l.map(x => /[",\n]/.test(String(x)) ? `"${String(x).replace(/"/g, '""')}"` : x).join(",")).join("\n")], {type: "text/csv"});
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = (opt.name || "table") + ".csv"; a.click();
+  };
+  draw();
+}
+
+// ---------- charts ----------
+function plot(id, traces, layout = {}) {
+  const el = document.getElementById(id); if (!el) return;
+  if (!window.Plotly) { el.innerHTML = '<p class="muted">Charts need plotly.js: open with internet, or rebuild the dashboard after setup (then it is inside the file).</p>'; return; }
+  if (layout.height) el.style.height = layout.height + "px";
+  Plotly.newPlot(el, traces, Object.assign({margin: {l: 64, r: 20, t: 10, b: 50}, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    font: {family: "IBM Plex Sans, system-ui, sans-serif", size: 12, color: "#1f2a2a"}, legend: {orientation: "h", y: 1.12, x: 1, xanchor: "right"},
+    xaxis: {gridcolor: "#ecebe4"}, yaxis: {gridcolor: "#ecebe4"}}, layout), {displaylogo: false, responsive: true});
+}
+const vline = (x, label) => ({type: "line", x0: x, x1: x, yref: "paper", y0: 0, y1: 1, line: {color: "#D55E00", dash: "dash", width: 1.5}, label: {text: label, textposition: "end", font: {size: 11, color: "#D55E00"}}});
+const hline = (y, label) => ({type: "line", y0: y, y1: y, xref: "paper", x0: 0, x1: 1, line: {color: "#D55E00", dash: "dash", width: 1.5}, label: {text: label, textposition: "end", font: {size: 11, color: "#D55E00"}}});
+
+// ---------- QC checks (overview) ----------
+function checks() {
+  const c = [], add = (s, area, what, value, why) => c.push({s, area, what, value, why});
+  const raw = RD.raw_stats || {}, filt = RD.filtered_stats || {};
+  const cov = num(S.nuclear_coverage_x) ?? (num(filt.sum_len) !== null ? num(filt.sum_len) / GENOME : null);
+  const n50 = num(raw.N50);
+  if (n50 === null) add("na", "Reads", "Read N50", "–", "Step 01 has not run.");
+  else add(n50 >= 20000 ? "pass" : n50 >= 5000 ? "warn" : "fail", "Reads", "Read N50", kb(n50),
+    "Long reads span repeats. ≥ 20 kb is good for a frog genome; < 5 kb means fragmented DNA (fine for the mitogenome).");
+  const kept = num(filt.sum_len) !== null && num(raw.sum_len) ? 100 * num(filt.sum_len) / num(raw.sum_len) : null;
+  if (kept !== null) add(kept >= 70 ? "pass" : kept >= 40 ? "warn" : "fail", "Reads", "Bases kept after filtering", fmt(kept, 1) + " %",
+    `Share of bases in reads ≥ ${SET.MIN_LEN || 1000} bp and ≥ Q${SET.MIN_Q || 10}. Low = many short or poor reads.`);
+  if (cov === null) add("na", "Nuclear genome", "Coverage", "–", "Step 02 has not run.");
+  else add(cov >= 30 ? "pass" : cov >= 10 ? "warn" : "fail", "Nuclear genome", "Coverage of a ~" + fmt(GENOME / 1e9, 1) + " Gb genome", fmt(cov, 1) + "×",
+    "A nuclear assembly needs about 30–50×. Below that, only the mitogenome can be assembled.");
+  const mr = num(S.mito_reads) ?? (D.mito_reads ? D.mito_reads.reads_kept : null);
+  if (mr === null) add("na", "Mitochondrial reads", "Reads used", "–", "Step 03 has not run.");
+  else add(mr >= 100 ? "pass" : mr >= 20 ? "warn" : "fail", "Mitochondrial reads", "Reads used", fmt(mr),
+    "Reads where ≥ " + fmt(100 * (+SET.MITO_MIN_ALIGNED || 0.8)) + " % aligns to R. temporaria. Hundreds give a solid assembly.");
+  const nc = num(S.mito_contigs) ?? (D.flye.length || null);
+  if (nc === null) add("na", "Mitogenome", "Contigs", "–", "Step 04 has not run.");
+  else add(nc === 1 ? "pass" : "warn", "Mitogenome", "Contigs from Flye", fmt(nc), "One contig = one complete mitochondrial genome. More = pieces, NUMTs or contamination: check the table on the Mitogenome page.");
+  if (S.mito_circular) add(S.mito_circular === "Y" ? "pass" : "warn", "Mitogenome", "Circular", S.mito_circular === "Y" ? "yes" : "no",
+    "Flye closed the circle = complete. Not closed: often the control region, see the coverage plot on the Mito reads page.");
+  const len = num(S.mito_length_bp);
+  if (len !== null) add(len >= 15000 && len <= 25000 ? "pass" : "warn", "Mitogenome", "Length", kb(len), "Frog mitogenomes are about 17–22 kb (the control region varies).");
+  const dep = Object.values(D.depth || {})[0];
+  if (dep) add(dep.min >= 10 ? "pass" : dep.min > 0 ? "warn" : "fail", "Mitogenome", "Lowest read depth", fmt(dep.min) + "× (mean " + fmt(dep.mean) + "×)",
+    "Every base should be covered by ≥ 10 reads. Zero = a gap or a mis-assembly there.");
+  const id = num(S.identity_to_R_temporaria_pct);
+  if (id !== null && id > 0) add(id >= 99 ? "warn" : id >= 75 ? "pass" : "warn", "Mitogenome", "Identity to R. temporaria", fmt(id, 2) + " %",
+    id >= 99 ? "Nearly identical to R. temporaria: check the sample is really R. arvalis (and not R. temporaria DNA)." :
+    "Expected for two related brown frogs: similar, but clearly not identical.");
+  const ann = D.annotation || [];
+  if (ann.length) {
+    const n = cls => new Set(ann.filter(f => f.class === cls).map(f => f.name.split("_")[0].toLowerCase())).size;
+    const p = n("protein"), t = n("tRNA"), r = n("rRNA");
+    add(p === 13 && t === 22 && r === 2 ? "pass" : "warn", "Annotation", "Mitochondrial genes", `${p} protein · ${t} tRNA · ${r} rRNA`,
+      "A complete vertebrate mitogenome has 13 protein genes, 22 tRNAs and 2 rRNAs.");
+  } else add("na", "Annotation", "Mitochondrial genes", "–", "Not annotated yet: see the Annotation page.");
+  return c;
+}
+
+// ---------- pages ----------
+const PAGES = {
+  overview: ["Overview", pOverview], reads: ["Reads", pReads], mitoreads: ["Mito reads", pMitoReads],
+  mito: ["Mitogenome", pMito], annotation: ["Annotation", pAnnotation], genome: ["Nuclear genome", pGenome], logs: ["Logs & versions", pLogs],
+};
+function route() {
+  const k = (location.hash.slice(1) || "overview");
+  const page = PAGES[k] ? k : "overview";
+  document.getElementById("nav").innerHTML = `<span class="brand">🐸 R. arvalis</span>` +
+    Object.entries(PAGES).map(([id, [l]]) => `<a href="#${id}" class="${id === page ? "on" : ""}">${l}</a>`).join("");
+  const m = document.getElementById("main"); m.innerHTML = ""; PAGES[page][1](m); window.scrollTo(0, 0);
+}
+
+function pOverview(m) {
+  const raw = RD.raw_stats || {};
+  const ck = checks();
+  const st = D.steps || [];
+  m.innerHTML = head("Rana arvalis · moor frog", "Genome dashboard",
+    "Every result and quality check of the pipeline in one page. Green = good, orange = look closer, red = a problem, grey = not run yet. Click the tabs above for the plots behind each check.") +
+    tiles([[fmt(raw.num_seqs), "raw reads"], [gb(raw.sum_len), "raw bases"], [kb(raw.N50), "read N50"],
+           [num(S.nuclear_coverage_x) === null ? "–" : fmt(S.nuclear_coverage_x, 1) + "×", "nuclear coverage"],
+           [fmt(S.mito_reads), "mitochondrial reads"], [kb(S.mito_length_bp), "mitogenome"],
+           [S.mito_circular ? (S.mito_circular === "Y" ? "yes" : "no") : "–", "circular"],
+           [num(S.identity_to_R_temporaria_pct) ? fmt(S.identity_to_R_temporaria_pct, 1) + " %" : "–", "identity to R. temporaria"]]) +
+    `<div class="grid">${card("Quality checks", '<div id="ck"></div>', "wide")}${card("Pipeline steps", '<div id="st"></div>', "wide")}</div>`;
+  const lab = {pass: "pass", warn: "check", fail: "problem", na: "not run"};
+  table("ck", ck, [{l: "Result", k: "s", f: v => pill(v, lab[v])}, {l: "Area", k: "area"}, {l: "Check", k: "what"},
+    {l: "Value", k: "value"}, {l: "What it means", k: "why"}], {name: "qc_checks"});
+  const sc = {"done": "pass", "failed": "fail", "running or stopped": "warn", "not run": "na"};
+  table("st", st, [{l: "Step", k: "step", f: v => `<a href="#logs">${esc(v)}</a>`}, {l: "Status", k: "status", f: v => pill(sc[v] || "na", v)},
+    {l: "Minutes", k: "minutes", n: true}, {l: "Finished", k: "finished"}], {name: "pipeline_steps"});
+}
+
+function pReads(m) {
+  const r = RD.raw, f = RD.filtered, rs = RD.raw_stats || {}, fs = RD.filtered_stats || {};
+  m.innerHTML = head("Steps 01–02 · seqkit, NanoPlot, chopper", "Reads",
+    `All reads before and after filtering (kept: ≥ ${fmt(SET.MIN_LEN || 1000)} bp and ≥ Q${SET.MIN_Q || 10}).` +
+    (RD.nanoplot ? ` Full NanoPlot report: <a href="01_read_qc/nanoplot/NanoPlot-report.html">01_read_qc/nanoplot/NanoPlot-report.html</a> (works when the dashboard is opened inside 3_results/).` : ""));
+  if (!r) { m.innerHTML += empty("Step 01 has not run yet.", "Run the pipeline; this page then shows read lengths, qualities and yield."); return; }
+  const row = (lab, s, h) => ({set: lab, reads: s.num_seqs, bases: s.sum_len, mean_len: s.avg_len, N50: s.N50, max_len: s.max_len, meanQ: h ? h.meanQ : s.AvgQual, Q20: s["Q20(%)"]});
+  m.innerHTML += tiles([[fmt(rs.num_seqs), "raw reads"], [gb(rs.sum_len), "raw bases"], [kb(rs.N50), "raw read N50"],
+                        [fmt(fs.num_seqs), "filtered reads"], [gb(fs.sum_len), "filtered bases"], [kb(fs.N50), "filtered read N50"]]) +
+    `<div class="grid">${card("Read length", '<div id="pl" class="plot"></div><div class="fact">How many reads of each length. Long reads (≥ 10–20 kb) are what a nuclear assembly needs.</div>')}
+     ${card("Read quality", '<div id="pq" class="plot"></div><div class="fact">Mean quality per read (Q10 = 90 % accurate, Q20 = 99 %). Reads left of the line are removed.</div>')}
+     ${card("Yield by minimum read length", '<div id="py" class="plot"></div><div class="fact">Bases you keep if only reads at least this long are used. Dashed lines: what 30× and 50× of the nuclear genome would need.</div>')}
+     ${card("Length vs quality (raw reads)", '<div id="ph" class="plot"></div>')}
+     ${card("Read statistics", '<div id="rt"></div>', "wide")}</div>`;
+  const tr = (h, name) => [{x: h.len_edges, y: h.len_count, name, type: "scatter", mode: "lines", line: {shape: "hv", color: COL[name]}, fill: name === "filtered" ? "tozeroy" : "none"}];
+  plot("pl", tr(r, "raw").concat(f ? tr(f, "filtered") : []), {xaxis: {type: "log", title: "read length (bp)", gridcolor: "#ecebe4"}, yaxis: {title: "reads", gridcolor: "#ecebe4"},
+    shapes: [vline(+SET.MIN_LEN || 1000, "min length")]});
+  const qt = (h, name) => [{x: h.q_edges, y: h.q_count, name, type: "scatter", mode: "lines", line: {shape: "hv", color: COL[name]}, fill: name === "filtered" ? "tozeroy" : "none"}];
+  plot("pq", qt(r, "raw").concat(f ? qt(f, "filtered") : []), {xaxis: {title: "mean read quality (Q)", gridcolor: "#ecebe4"}, yaxis: {title: "reads", gridcolor: "#ecebe4"},
+    shapes: [vline(+SET.MIN_Q || 10, "min Q")]});
+  const yt = (h, name) => ({x: h.len_edges, y: h.bases_at_least.map(b => b / 1e9), name, type: "scatter", mode: "lines", line: {color: COL[name]}});
+  plot("py", [yt(r, "raw")].concat(f ? [yt(f, "filtered")] : []), {xaxis: {type: "log", title: "minimum read length (bp)", gridcolor: "#ecebe4"},
+    yaxis: {title: "bases (Gb)", type: "log", gridcolor: "#ecebe4"}, shapes: [hline(30 * GENOME / 1e9, "30× nuclear"), hline(50 * GENOME / 1e9, "50× nuclear")]});
+  plot("ph", [{z: r.heat, x: r.heat_x, y: r.heat_y, type: "heatmap", colorscale: [[0, "#f6f5f0"], [0.0001, "#e4ecea"], [1, "#2e5e5a"]], colorbar: {title: "reads"}}],
+    {xaxis: {type: "log", title: "read length (bp)"}, yaxis: {title: "mean quality (Q)"}});
+  table("rt", [row("raw", rs, r)].concat(f ? [row("filtered", fs, f)] : []),
+    [{l: "Set", k: "set"}, {l: "Reads", k: "reads", n: true}, {l: "Bases", k: "bases", n: true}, {l: "Mean length", k: "mean_len", n: true},
+     {l: "N50", k: "N50", n: true}, {l: "Longest", k: "max_len", n: true}, {l: "Mean Q", k: "meanQ", n: true, d: 1}, {l: "Bases ≥ Q20 (%)", k: "Q20", n: true, d: 1}], {name: "read_stats"});
+}
+
+function pMitoReads(m) {
+  const h = D.mito_reads;
+  m.innerHTML = head("Step 03 · minimap2", "Mitochondrial reads",
+    "Filtered reads are mapped to the R. temporaria mitogenome. A read is kept when most of it aligns; nuclear reads that only carry a short copy of mitochondrial DNA (NUMTs) align partly and are dropped.");
+  if (!h) { m.innerHTML += empty("Step 03 has not run yet.", "This page then shows how many reads are mitochondrial and how evenly they cover the reference."); return; }
+  const ms = D.mito_read_stats || {};
+  m.innerHTML += tiles([[fmt(h.reads_hit), "reads touching the mitogenome"], [fmt(h.reads_kept), "kept (mitochondrial)"],
+    [fmt(h.reads_hit - h.reads_kept), "dropped (partial, NUMT-like)"], [kb(ms.N50), "N50 of kept reads"],
+    [h.ref_len ? fmt(ms.sum_len / h.ref_len) + "×" : "–", "mean coverage"]]) +
+    `<div class="grid">${card("How much of each read aligns", '<div id="pf" class="plot"></div><div class="fact">Right of the line = kept. A peak near 100 % = true mitochondrial reads; a spread at low values = nuclear reads with short NUMTs.</div>')}
+     ${card("Coverage along the R. temporaria mitogenome", '<div id="pc" class="plot"></div><div class="fact">Kept reads only. A dip means R. arvalis differs a lot from R. temporaria there (often the control region near the start/end) — if the assembly is not circular, lower MITO_MIN_ALIGNED and rerun from step 03.</div>')}</div>` +
+    `<p class="muted">Reference: ${esc(h.ref)} (${fmt(h.ref_len)} bp)</p>`;
+  plot("pf", [{x: h.frac_hist.map((_, i) => (i + 0.5) * 2), y: h.frac_hist, type: "bar", marker: {color: h.frac_hist.map((_, i) => (i + 0.5) / 50 >= h.threshold ? "#2e5e5a" : "#c9c7bd")}}],
+    {xaxis: {title: "% of the read that aligns", range: [0, 100]}, yaxis: {title: "reads", type: "log"}, shapes: [vline(100 * h.threshold, "keep")], bargap: 0.05});
+  plot("pc", [{x: h.cov_x, y: h.cov, type: "scatter", mode: "lines", fill: "tozeroy", line: {color: "#2e5e5a"}}],
+    {xaxis: {title: "position on R. temporaria mitogenome (bp)"}, yaxis: {title: "read depth"}});
+}
+
+function pMito(m) {
+  const fl = D.flye || [], cs = contigs(D.mitogenome);
+  m.innerHTML = head("Steps 04–06 · Flye, Medaka, minimap2", "Mitogenome",
+    "The mitochondrial reads assembled de novo (Flye), polished (Medaka) and checked: read depth along it, GC content and how it lines up against R. temporaria.");
+  if (!fl.length) { m.innerHTML += empty("Step 04 has not run yet.", "This page then shows the assembled contigs, read depth and the comparison with R. temporaria."); return; }
+  const best = cs[0] || (fl[0] || {})["#seq_name"], dep = (D.depth || {})[best], g = (D.gc || {})[best];
+  const blocks = D.vs_ref || [];
+  const aligned = blocks.filter(b => b.q === best).reduce((s, b) => s + b.qe - b.qs, 0);
+  m.innerHTML += tiles([[kb(S.mito_length_bp || D.mitogenome[best]), "length"], [S.mito_circular === "Y" ? "yes" : S.mito_circular ? "no" : "–", "circular"],
+    [fl.length, "Flye contigs"], [dep ? fmt(dep.mean) + "×" : "–", "mean depth"], [dep ? fmt(dep.min) + "×" : "–", "lowest depth"],
+    [g ? fmt(g.gc, 1) + " %" : "–", "GC"], [num(S.identity_to_R_temporaria_pct) ? fmt(S.identity_to_R_temporaria_pct, 1) + " %" : "–", "identity to R. temporaria"],
+    [D.mitogenome[best] && aligned ? fmt(100 * aligned / D.mitogenome[best]) + " %" : "–", "aligned to R. temporaria"]]) +
+    `<div class="grid">${card("Contigs (Flye → Medaka)", '<div id="ct"></div><div class="fact">The longest contig is taken as the mitogenome. Extra short contigs with low depth are usually NUMTs or noise; extra contigs with high depth need a closer look.</div>', "wide")}
+     ${card("Read depth along the mitogenome", '<div id="pd" class="plot"></div><div class="fact">Mitochondrial reads mapped back to the final sequence. Even depth = trustworthy; a drop to zero = gap or error. The very ends dip a little because the genome is circular.</div>')}
+     ${card("GC content (100 bp windows)", '<div id="pg" class="plot"></div><div class="fact">The control region (D-loop) is usually AT-rich: a GC dip.</div>')}
+     ${card("Dot plot against R. temporaria", '<div id="pp" class="plot"></div><div class="fact">One diagonal = same gene order as R. temporaria. Breaks = regions too different to align (control region) or rearrangements.</div>', "wide")}</div>`;
+  table("ct", fl.map(r => ({name: r["#seq_name"], len: r.length, cov: r["cov."], circ: r["circ."], repeat: r.repeat, polished: D.polished[r["#seq_name"]]})),
+    [{l: "Contig", k: "name"}, {l: "Length (bp)", k: "len", n: true}, {l: "Depth (×)", k: "cov", n: true}, {l: "Circular", k: "circ", f: v => v === "Y" ? pill("pass", "yes") : pill("warn", "no")},
+     {l: "Repeat", k: "repeat"}, {l: "After polishing (bp)", k: "polished", n: true}], {name: "mito_contigs"});
+  if (dep) plot("pd", cs.filter(c => D.depth[c]).map(c => ({x: D.depth[c].x, y: D.depth[c].y, name: c, type: "scatter", mode: "lines", fill: "tozeroy", line: {color: "#2e5e5a"}})),
+    {xaxis: {title: "position (bp)"}, yaxis: {title: "read depth", rangemode: "tozero"}, showlegend: cs.length > 1});
+  else document.getElementById("pd").innerHTML = '<p class="muted">Step 06 has not run yet.</p>';
+  if (g) plot("pg", [{x: g.x, y: g.y, type: "scatter", mode: "lines", line: {color: "#2271B2"}}], {xaxis: {title: "position (bp)"}, yaxis: {title: "GC (%)"}, shapes: [hline(g.gc, "mean")]});
+  else document.getElementById("pg").innerHTML = '<p class="muted">Step 06 has not run yet.</p>';
+  if (blocks.length) plot("pp", blocks.map(b => ({x: [b.qs, b.qe], y: b.strand === "+" ? [b.ts, b.te] : [b.te, b.ts], type: "scatter", mode: "lines",
+      line: {color: b.strand === "+" ? COL.plus : COL.minus, width: 3}, hovertemplate: `${b.q}:${b.qs}-${b.qe} ↔ ${b.t}:${b.ts}-${b.te} (${b.strand})<br>identity ${fmt(100 * b.match / b.block, 1)} %<extra></extra>`, showlegend: false})),
+    {height: 420, xaxis: {title: "R. arvalis mitogenome (bp)"}, yaxis: {title: "R. temporaria mitogenome (bp)", scaleanchor: "x"}});
+  else document.getElementById("pp").innerHTML = '<p class="muted">No comparison yet (step 06).</p>';
+}
+
+function pAnnotation(m) {
+  const ann = D.annotation || [];
+  const planned = card("Nuclear genome annotation (planned)", plannedTable([
+    ["Repeats", "RepeatModeler2 + RepeatMasker", "% repeats by class"], ["Gene prediction", "BRAKER (protein mode), Liftoff from R. temporaria", "number of genes, gene length"],
+    ["Annotation QC", "BUSCO (protein), OMArk, AGAT", "completeness, false genes"], ["Function", "InterProScan, eggNOG-mapper", "genes with GO terms / names"],
+    ["Non-coding RNA", "tRNAscan-SE, Infernal + Rfam", "tRNA, rRNA, snRNA counts"]]), "wide");
+  let html = head("Mitogenome annotation · MITOS2 · nuclear annotation planned", "Annotation",
+    "Where the genes are. The mitogenome is annotated with MITOS2; the nuclear genome annotation is planned for when there is enough data.");
+  if (!ann.length) {
+    m.innerHTML = html + empty("The mitogenome is not annotated yet.",
+      `1. Upload <code>3_results/06_summary/R_arvalis_mitogenome.fasta</code> to MITOS2 on usegalaxy.eu (genetic code 2, vertebrate mitochondrial).<br>
+       2. Download the GFF result and put it in <code>3_results/07_mito_annotation/</code>.<br>
+       3. Run <code>bash setup/rarv_pipeline.sh dashboard</code>: the gene map and gene table appear here.`) +
+      `<div class="grid" style="margin-top:18px">${planned}</div>`;
+    return;
+  }
+  const len = Math.max(...Object.values(D.mitogenome || {}), ...ann.map(f => f.end));
+  const cnt = cls => new Set(ann.filter(f => f.class === cls).map(f => f.name.split("_")[0].toLowerCase())).size;
+  // all HTML first, charts after: adding HTML later would wipe the charts
+  m.innerHTML = html + tiles([[`${cnt("protein")} / 13`, "protein genes"], [`${cnt("tRNA")} / 22`, "tRNAs"], [`${cnt("rRNA")} / 2`, "rRNAs"], [kb(len), "mitogenome"]]) +
+    `<div class="grid">${card("Gene map", '<div id="gm" class="plot"></div><div class="fact">Top row = forward strand, bottom row = reverse strand. Hover for names. Conserved protein genes (e.g. cox1, cytb) and rRNAs are typical LAMP/barcoding targets.</div>', "wide")}
+     ${card("Genes", '<div id="gt"></div>', "wide")}${planned}</div>`;
+  const y = f => f.strand === "-" ? -1 : 1;
+  const shapes = ann.map(f => ({type: "rect", x0: f.start, x1: f.end, y0: y(f) - 0.35, y1: y(f) + 0.35, fillcolor: COL[f.class], line: {width: 0}, opacity: 0.85, layer: "below"}));   // below: keep the gene names visible
+  plot("gm", [{x: ann.map(f => (f.start + f.end) / 2), y: ann.map(y), text: ann.map(f => f.class === "tRNA" ? "" : f.name), customdata: ann.map(f => `${f.name} (${f.class}) ${f.start}-${f.end} ${f.strand}`),
+    mode: "markers+text", type: "scatter", textposition: "middle center", textfont: {color: "#fff", size: 11}, marker: {opacity: 0, size: 14},
+    hovertemplate: "%{customdata}<extra></extra>"}],
+    {height: 220, shapes, xaxis: {title: "position (bp)", range: [0, len]}, yaxis: {tickvals: [1, -1], ticktext: ["+ strand", "− strand"], range: [-1.8, 1.8], zeroline: false}});
+  table("gt", ann, [{l: "Name", k: "name"}, {l: "Class", k: "class", f: v => `<span class="pill" style="background:${COL[v]}">${esc(v)}</span>`},
+    {l: "Start", k: "start", n: true}, {l: "End", k: "end", n: true}, {l: "Length (bp)", v: r => r.end - r.start + 1, n: true}, {l: "Strand", k: "strand"}], {name: "mito_genes"});
+}
+
+const plannedTable = rs => `<div class="tw"><table><thead><tr><th>Stage</th><th>Tools</th><th>Shown here when it runs</th><th>Status</th></tr></thead><tbody>${
+  rs.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${pill("na", "planned")}</td></tr>`).join("")}</tbody></table></div>`;
+
+function pGenome(m) {
+  const fs = RD.filtered_stats || {}, have = num(fs.sum_len);
+  const cov = have === null ? null : have / GENOME;
+  m.innerHTML = head("Planned · needs more data", "Nuclear genome",
+    `De novo assembly of the ~${fmt(GENOME / 1e9, 1)} Gb nuclear genome (size of R. temporaria). It needs about 30–50× coverage of long, high-molecular-weight DNA; the steps are chosen and will appear here as they are added.`) +
+    tiles([[have === null ? "–" : gb(have), "filtered bases now"], [cov === null ? "–" : fmt(cov, 1) + "×", "coverage now"],
+           [gb(30 * GENOME), "needed for 30×"], [cov === null ? "–" : fmt(Math.max(0, 30 * GENOME - have) / 1e9, 0) + " Gb", "still missing for 30×"]]) +
+    `<div class="grid">${card("Planned assembly steps", plannedTable([
+      ["Assembly", "hifiasm (ONT mode), Flye for comparison", "contigs, N50, total size"], ["Polishing", "Medaka", "changes made"],
+      ["Haplotig removal", "purge_dups", "size before/after"], ["Contamination", "NCBI FCS-GX, BlobToolKit", "GC/coverage/taxonomy blob plot"],
+      ["Scaffolding (no Hi-C)", "RagTag vs R. temporaria", "% placed on chromosomes, dot plot"], ["Assembly QC", "BUSCO/compleasm (tetrapoda), gfastats", "completeness, N50, gaps"]]), "wide")}</div>` +
+    `<p class="muted">Limitations: no Hi-C (chromosome order comes from R. temporaria), no RNA-seq (gene models from proteins only), no Illumina (no Merqury QV).</p>`;
+}
+
+function pLogs(m) {
+  m.innerHTML = head("Reproducibility", "Logs, settings & versions", "What ran, with which settings and program versions (for the Methods), and the end of every step's log.") +
+    `<div class="grid">${card("Settings of the last run", Object.keys(SET).length ? kvList(SET) : '<p class="muted">No run yet.</p>')}
+     ${card("Program versions", D.versions.length ? `<div id="vt"></div>` : '<p class="muted">Written at the end of a complete run.</p>')}
+     ${card("Step logs (last 60 lines each; full logs in 3_results/logs/)", (D.steps || []).map(s =>
+       `<details><summary>${esc(s.step)} · ${esc(s.status)}</summary>${s.log.length ? `<pre>${esc(s.log.join("\n"))}</pre>` : '<p class="muted">No log.</p>'}</details>`).join(""), "wide")}</div>`;
+  if (D.versions.length) table("vt", D.versions.map(v => { const p = v.split("-"); return {program: p.slice(0, -2).join("-"), version: p[p.length - 2], build: p[p.length - 1]}; }),
+    [{l: "Program", k: "program"}, {l: "Version", k: "version"}, {l: "Build", k: "build"}], {name: "software_versions"});
+}
+
+document.getElementById("foot").innerHTML = `Built ${esc(D.built)} · pipeline v${esc(D.version)} · from <code>${esc(D.source)}</code> ·
+  <a href="https://github.com/Mikkelbenn2/Rana-arvalis-genome">github.com/Mikkelbenn2/Rana-arvalis-genome</a>`;
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>

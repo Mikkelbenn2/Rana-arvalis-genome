@@ -5,8 +5,9 @@
 #
 #  Author        Mikkel Bennetsen (GitHub: @Mikkelbenn2)
 #                Aalborg University (AAU), Amphistik project, 2026
-#  Version       0.1.0
+#  Version       0.2.0
 #  Created       2026-11-26
+#  Last updated  2026-11-26
 #  License       MIT (see LICENSE)
 #
 #  AI assistance
@@ -17,6 +18,7 @@
 #    bash setup/rarv_pipeline.sh run --dry-run    show the reads found and which steps would run
 #    bash setup/rarv_pipeline.sh submit           run everything as one Slurm job (BioCloud)
 #    bash setup/rarv_pipeline.sh run              or: run everything here
+#    bash setup/rarv_pipeline.sh dashboard        rebuild 3_results/dashboard.html (fast, no Slurm needed)
 #    Add --force STEP (e.g. --force 04_mito_assembly) to redo that step and every step after it.
 #
 #  Steps (one results folder each, in 3_results/)
@@ -25,7 +27,15 @@
 #    03_mito_reads      pick out mitochondrial reads by mapping to R. temporaria (minimap2)
 #    04_mito_assembly   assemble the mitogenome (Flye)
 #    05_mito_polish     polish it (Medaka)
-#    06_summary         final mitogenome + one table with the key numbers
+#    06_summary         final mitogenome, read depth along it, comparison with R. temporaria, key numbers
+#    dashboard.html     one interactive page with every result and QC check (built after each run)
+#
+#  Changelog
+#    0.2.0  2026-11-26  Fix: a failing command in the middle of a step now stops the step (set -e was ignored).
+#                       Interactive dashboard (3_results/dashboard.html, setup/dashboard/). Conda envs now in
+#                       ~/.conda/envs as rarv_reads, rarv_flye, rarv_medaka (BioCloud: visible in ~/envs).
+#                       Per-read length/quality tables, depth along the mitogenome, identity to R. temporaria.
+#    0.1.0  2026-11-26  Read QC and mitogenome assembly.
 # =============================================================================
 
 # ============================== SETTINGS =====================================
@@ -49,7 +59,10 @@ SLURM_CPUS=16
 SLURM_MEM=64G
 SLURM_TIME=1-00:00:00
 
-# conda environments: "name:packages" (one env per group, so the tools never conflict)
+# conda environments: "name:packages" (one env per group, so the tools never conflict).
+# Created as rarv_<name> in ENV_DIR. ~/.conda/envs = conda's own folder, so "conda env list" shows them
+# (on BioCloud that is ~/envs). Another folder: RARV_ENV_DIR=/path bash setup/rarv_pipeline.sh setup
+ENV_DIR=${RARV_ENV_DIR:-$HOME/.conda/envs}
 ENVS=(
   "reads:seqkit nanoplot chopper minimap2 samtools entrez-direct"
   "flye:flye"
@@ -66,9 +79,9 @@ PROJECT_DIR="$(dirname "$SETUP_DIR")"
 RAW_DIR="$PROJECT_DIR/1_raw_data"
 REF_DIR="$PROJECT_DIR/2_reference"
 RES_DIR="$PROJECT_DIR/3_results"
-ENV_DIR="$SETUP_DIR/envs"
 LOG_DIR="$RES_DIR/logs"
 REF_MITO="$REF_DIR/R_temporaria_mitogenome.fasta"
+PIPELINE_VERSION="0.2.0"   # keep in sync with the header
 MAIN_LOG=/dev/null
 DRY_RUN=0
 FORCE=""
@@ -79,8 +92,8 @@ die() { log "ERROR: $*"; exit 1; }
 
 # use_env NAME: put a conda env's programs first on PATH (called inside a step's subshell)
 use_env() {
-  [[ -d "$ENV_DIR/$1/conda-meta" ]] || { echo "conda env '$1' missing: run 'bash setup/rarv_pipeline.sh setup'"; exit 1; }
-  export PATH="$ENV_DIR/$1/bin:$PATH"
+  [[ -d "$ENV_DIR/rarv_$1/conda-meta" ]] || { echo "conda env 'rarv_$1' missing in $ENV_DIR: run 'bash setup/rarv_pipeline.sh setup'"; exit 1; }
+  export PATH="$ENV_DIR/rarv_$1/bin:$PATH"
 }
 
 # value TSV COLUMN: one value from a seqkit stats -T table, found by column name (column order differs between versions)
@@ -118,12 +131,17 @@ step_01_read_qc() {
   done > reads.fq.gz
   seqkit stats -a -T -j "$THREADS" reads.fq.gz > read_stats.tsv
   NanoPlot --fastq reads.fq.gz -t "$THREADS" -o nanoplot
+  read_table reads.fq.gz > read_length_quality.tsv.gz
 }
+
+# read_table FASTQ: length and mean quality of every read (no names, so it stays small) -> dashboard histograms
+read_table() { seqkit fx2tab -n -i -l -q -j "$THREADS" "$1" | cut -f2,3 | gzip; }
 
 step_02_filtered_reads() {
   use_env reads
   gunzip -c ../01_read_qc/reads.fq.gz | chopper -q "$MIN_Q" -l "$MIN_LEN" -t "$THREADS" | gzip > filtered.fq.gz
   seqkit stats -a -T -j "$THREADS" filtered.fq.gz > filtered_stats.tsv
+  read_table filtered.fq.gz > read_length_quality.tsv.gz
 }
 
 step_03_mito_reads() {
@@ -164,6 +182,13 @@ step_06_summary() {
   local info=../04_mito_assembly/assembly_info.txt best
   cp ../05_mito_polish/polished.fasta R_arvalis_mitogenome.fasta
   seqkit stats -a -T R_arvalis_mitogenome.fasta > mitogenome_stats.tsv
+  # read depth along the final mitogenome (dips = weak spots; the ends dip a little because the genome is circular)
+  minimap2 -ax map-ont -t "$THREADS" R_arvalis_mitogenome.fasta ../03_mito_reads/mito_reads.fq.gz \
+    | samtools sort -@ "$THREADS" -o mito_reads_vs_mitogenome.bam
+  samtools index mito_reads_vs_mitogenome.bam
+  samtools depth -a mito_reads_vs_mitogenome.bam > mitogenome_depth.tsv
+  # compare with R. temporaria (map-ont preset: tolerates the ~10-15 % difference between species)
+  minimap2 -c -x map-ont --secondary=no "$REF_MITO" R_arvalis_mitogenome.fasta > vs_R_temporaria.paf
   best=$(grep -v '^#' "$info" | sort -t$'\t' -k2,2nr | head -1)   # longest Flye contig = the mitogenome
   {
     printf 'metric\tvalue\n'
@@ -174,6 +199,7 @@ step_06_summary() {
     printf 'mito_contigs\t%s\n' "$(grep -vc '^#' "$info")"
     printf 'mito_length_bp\t%s\nmito_depth_x\t%s\nmito_circular\t%s\n' \
       "$(cut -f2 <<<"$best")" "$(cut -f3 <<<"$best")" "$(cut -f4 <<<"$best")"
+    printf 'identity_to_R_temporaria_pct\t%s\n' "$(awk '{m += $10; b += $11} END {printf "%.2f", b ? 100 * m / b : 0}' vs_R_temporaria.paf)"
   } > summary.tsv
   cat summary.tsv
 }
@@ -208,13 +234,40 @@ do_run() {
   find_inputs
   log "Reads: ${#INPUTS[@]} file(s) in 1_raw_data/, threads: $THREADS"
   (( DRY_RUN )) && printf '    %s\n' "${INPUTS[@]#"$RAW_DIR"/}" >&2
-  local s
-  for s in "${STEPS[@]}"; do run_step "$s" || die "Stopped at $s"; done
+  (( DRY_RUN )) || write_settings
+  local s rc
+  for s in "${STEPS[@]}"; do
+    # not "run_step || ...": bash ignores set -e inside anything called left of || or &&,
+    # so a failing command in the middle of a step would go unnoticed
+    run_step "$s"; rc=$?
+    (( rc == 0 )) || { build_dashboard; die "Stopped at $s"; }
+  done
   (( DRY_RUN )) && return
   # exact program versions for the Methods section
-  ls "$ENV_DIR"/*/conda-meta/ | grep -E '^(seqkit|nanoplot|chopper|minimap2|samtools|flye|medaka)-[0-9]' \
+  ls "$ENV_DIR"/rarv_*/conda-meta/ | grep -E '^(seqkit|nanoplot|chopper|minimap2|samtools|flye|medaka)-[0-9]' \
     | sed 's/\.json$//' > "$RES_DIR/software_versions.txt"
-  log "All done. Mitogenome: 3_results/06_summary/R_arvalis_mitogenome.fasta, numbers: 3_results/06_summary/summary.tsv"
+  build_dashboard
+  log "All done. Start with 3_results/dashboard.html (open it in a browser)"
+}
+
+# settings of this run, shown in the dashboard (and useful for the Methods)
+write_settings() {
+  local k
+  { printf 'setting\tvalue\n'
+    for k in PIPELINE_VERSION THREADS MIN_Q MIN_LEN MITO_MIN_ALIGNED MITO_MIN_READS MITO_GENOME_SIZE \
+             MITO_ASM_COVERAGE MEDAKA_MODEL NUCLEAR_GENOME_SIZE; do printf '%s\t%s\n' "$k" "${!k}"; done
+    printf 'reference\t%s\n' "$(head -1 "$REF_MITO" 2>/dev/null | cut -c2-)"
+    printf 'read_files\t%s\n' "${#INPUTS[@]}"
+  } > "$LOG_DIR/settings.tsv"
+}
+
+# build_dashboard: 3_results/dashboard.html from whatever results exist (python3 standard library only)
+build_dashboard() {
+  local py=python3
+  [[ -x "$ENV_DIR/rarv_reads/bin/python3" ]] && py="$ENV_DIR/rarv_reads/bin/python3"
+  "$py" "$SETUP_DIR/dashboard/build_dashboard.py" "$RES_DIR" --steps "$(IFS=,; echo "${STEPS[*]}")" \
+    --version "$PIPELINE_VERSION" --env-dir "$ENV_DIR" >&2 \
+    || log "WARNING: the dashboard could not be built"
 }
 
 do_setup() {
@@ -226,11 +279,11 @@ do_setup() {
   mkdir -p "$ENV_DIR"; MAIN_LOG="$SETUP_DIR/setup.log"
   for spec in "${ENVS[@]}"; do
     name=${spec%%:*}; pkgs=${spec#*:}
-    if [[ -d "$ENV_DIR/$name/conda-meta" ]]; then log "env $name: already installed"; continue; fi
-    log "env $name: installing $pkgs"
+    if [[ -d "$ENV_DIR/rarv_$name/conda-meta" ]]; then log "env rarv_$name: already installed"; continue; fi
+    log "env rarv_$name: installing $pkgs (into $ENV_DIR)"
     # shellcheck disable=SC2086
-    "$conda" create -y -p "$ENV_DIR/$name" -c conda-forge -c bioconda $pkgs >>"$MAIN_LOG" 2>&1 \
-      || { log "env $name: install FAILED (see setup/setup.log)"; fail=1; }
+    "$conda" create -y -p "$ENV_DIR/rarv_$name" -c conda-forge -c bioconda $pkgs >>"$MAIN_LOG" 2>&1 \
+      || { log "env rarv_$name: install FAILED (see setup/setup.log)"; fail=1; }
   done
   if [[ -s $REF_MITO ]]; then
     log "Reference already there: $(head -1 "$REF_MITO")"
@@ -261,7 +314,7 @@ do_submit() {
   echo "Submitted job $jid. Watch with: squeue --me    Progress: 3_results/logs/pipeline.log"
 }
 
-usage() { sed -n '15,20p' "$SCRIPT_PATH" | sed 's/^#  //'; exit "$1"; }
+usage() { sed -n '/^#  Usage/,/^#$/p' "$SCRIPT_PATH" | sed -e '/^#$/d' -e 's/^#  //'; exit "$1"; }
 
 CMD=${1:-help}; shift || true
 while (( $# )); do
@@ -277,6 +330,7 @@ case $CMD in
   setup)  do_setup ;;
   run)    do_run ;;
   submit) do_submit ;;
+  dashboard) [[ -d $RES_DIR ]] || die "No results yet in $RES_DIR"; build_dashboard ;;
   help|-h|--help) usage 0 ;;
   *) echo "Unknown command: $CMD" >&2; usage 1 ;;
 esac
