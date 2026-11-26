@@ -5,7 +5,7 @@
 #
 #  Author        Mikkel Bennetsen (GitHub: @Mikkelbenn2)
 #                Aalborg University (AAU), Amphistik project, 2026
-#  Version       0.2.0
+#  Version       0.2.1
 #  Created       2026-11-26
 #  Last updated  2026-11-26
 #  License       MIT (see LICENSE)
@@ -31,6 +31,7 @@
 #    dashboard.html     one interactive page with every result and QC check (built after each run)
 #
 #  Changelog
+#    0.2.1  2026-11-26  Reads behind a symlink in 1_raw_data/ are found (find -L).
 #    0.2.0  2026-11-26  Fix: a failing command in the middle of a step now stops the step (set -e was ignored).
 #                       Interactive dashboard (3_results/dashboard.html, setup/dashboard/). Conda envs now in
 #                       ~/.conda/envs as rarv_reads, rarv_flye, rarv_medaka (BioCloud: visible in ~/envs).
@@ -81,7 +82,7 @@ REF_DIR="$PROJECT_DIR/2_reference"
 RES_DIR="$PROJECT_DIR/3_results"
 LOG_DIR="$RES_DIR/logs"
 REF_MITO="$REF_DIR/R_temporaria_mitogenome.fasta"
-PIPELINE_VERSION="0.2.0"   # keep in sync with the header
+PIPELINE_VERSION="0.2.1"   # keep in sync with the header
 MAIN_LOG=/dev/null
 DRY_RUN=0
 FORCE=""
@@ -100,13 +101,14 @@ use_env() {
 value() { awk -F'\t' -v c="$2" 'NR==1{for(i=1;i<=NF;i++) if($i==c) k=i; next} {print (k ? $k : "NA"); exit}' "$1"; }
 
 # ---------- reads in 1_raw_data/ ----------------------------------------------
-# FASTQ (.fastq/.fq, gzipped or not) or unaligned BAM from Dorado, in any subfolders.
+# FASTQ (.fastq/.fq, gzipped or not) or unaligned BAM from Dorado, in any subfolders or behind a symlink
+# (e.g. ln -s /raw_data/<run folder> 1_raw_data/).
 # *_fail/ folders from MinKNOW are skipped. If both FASTQ and BAM are there, only FASTQ is used (same reads twice otherwise).
 find_inputs() {
   local f fq=() bam=()
   while IFS= read -r f; do
     case $f in *.bam) bam+=("$f") ;; *) fq+=("$f") ;; esac
-  done < <(find "$RAW_DIR" -type f -not -path '*_fail/*' \
+  done < <(find -L "$RAW_DIR" -type f -not -path '*_fail/*' \
              \( -name '*.fastq.gz' -o -name '*.fq.gz' -o -name '*.fastq' -o -name '*.fq' -o -name '*.bam' \) | sort)
   if (( ${#fq[@]} )); then
     INPUTS=("${fq[@]}")

@@ -16,6 +16,12 @@ run() { RARV_ENV_DIR="$T/envs" bash "$T/setup/rarv_pipeline.sh" "$@" > "$T/out.t
 
 run help;                check "help lists the commands"            "grep -q 'dashboard' $T/out.txt && ! grep -q '^#' $T/out.txt"
 run run --dry-run;       check "dry-run skips *_fail/ folders"      "grep -q 'Reads: 1 file' $T/out.txt"
+# reads behind a symlinked run folder (like /raw_data on BioCloud): both FASTQ and BAM there -> FASTQ only
+mkdir -p "$T/elsewhere/run2/fastq_pass" "$T/elsewhere/run2/bam_pass" "$T/elsewhere/run2/fastq_fail"
+cp "$T/1_raw_data/run/fastq_pass/a.fastq.gz" "$T/elsewhere/run2/fastq_pass/b.fastq.gz"; touch "$T/elsewhere/run2/bam_pass/b.bam" "$T/elsewhere/run2/fastq_fail/c.fastq.gz"
+ln -s "$T/elsewhere/run2" "$T/1_raw_data/run2"
+run run --dry-run;       check "reads behind a symlink are found"    "grep -q 'Reads: 2 file' $T/out.txt && grep -q 'run2/fastq_pass/b.fastq.gz' $T/out.txt"
+rm "$T/1_raw_data/run2"
 run run --dry-run --force 99_x; check "unknown --force step is refused" "grep -q 'Unknown step' $T/out.txt"
 run run;                 check "a failing command mid-step stops it" "! [[ -f $T/3_results/logs/01_read_qc.done ]] && grep -q 'NanoPlot: command not found' $T/3_results/logs/01_read_qc.log"
 check "dashboard is built after a failed run" "[[ -s $T/3_results/dashboard.html ]]"
