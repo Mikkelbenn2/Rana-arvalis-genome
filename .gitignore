@@ -1,0 +1,13 @@
+# Data, results and programs never go into git (large, and not always ours to share).
+# The empty folders are kept with .gitkeep files so the folder structure exists after cloning.
+1_raw_data/*
+!1_raw_data/.gitkeep
+2_reference/*
+!2_reference/.gitkeep
+3_results/*
+!3_results/.gitkeep
+setup/envs/
+setup/*.log
+
+# OS clutter
+.DS_Store
